@@ -87,6 +87,28 @@ def group_logs_by_username(logs):
     
     return dict(grouped)
 
+def group_logs_by_date(logs):
+    """Group logs by DateCreated field"""
+    grouped = defaultdict(list)
+    
+    for log in logs:
+        # Get DateCreated from log (try different field name variations)
+        date_created = log.get('DateCreated') or log.get('dateCreated') or log.get('date_created')
+        if date_created:
+            parsed_date = parse_date(date_created)
+            if parsed_date:
+                # Group by date only (YYYY-MM-DD format)
+                date_key = parsed_date.date().isoformat()
+                grouped[date_key].append(log)
+            else:
+                # If parsing fails, use string representation
+                grouped[str(date_created)].append(log)
+        else:
+            # Logs without DateCreated go to "Unknown Date"
+            grouped['Unknown Date'].append(log)
+    
+    return dict(grouped)
+
 def parse_date(value):
     """Parse DateCreated field - handles datetime, string, timestamp, or MongoDB ISODate"""
     if isinstance(value, datetime):
@@ -186,7 +208,7 @@ def display_log(log, username, log_idx):
 
 def main():
     st.title("📊 MongoDB Logs Viewer")
-    st.markdown("View and analyze logs from your MongoDB database, grouped by username")
+    st.markdown("View and analyze logs from your MongoDB database, grouped by DateCreated")
     
     # Initialize MongoDB client
     client = get_mongodb_client()
@@ -318,8 +340,8 @@ def main():
     else:
         st.info(f"📊 Showing all {len(filtered_logs)} logs. Use filters above to narrow down results.")
     
-    # Group filtered logs by username
-    grouped_logs = group_logs_by_username(filtered_logs)
+    # Group filtered logs by DateCreated
+    grouped_logs = group_logs_by_date(filtered_logs)
     
     st.divider()
     
@@ -331,35 +353,38 @@ def main():
     with col2:
         st.metric("Filtered Logs", len(filtered_logs))
     with col3:
-        st.metric("Unique Usernames", len(grouped_logs))
+        st.metric("Unique Dates", len(grouped_logs))
     with col4:
-        avg_logs_per_user = len(filtered_logs) / len(grouped_logs) if grouped_logs else 0
-        st.metric("Avg Logs per User", f"{avg_logs_per_user:.1f}")
+        avg_logs_per_date = len(filtered_logs) / len(grouped_logs) if grouped_logs else 0
+        st.metric("Avg Logs per Date", f"{avg_logs_per_date:.1f}")
     
     st.divider()
     
     # Display grouped logs
-    st.subheader("📋 Logs Grouped by Username")
+    st.subheader("📋 Logs Grouped by DateCreated")
     
     if not filtered_logs:
         st.warning("No logs match the current filters. Try adjusting your filter criteria.")
         return
     
-    # Sort usernames for consistent display
-    sorted_usernames = sorted(grouped_logs.keys())
+    # Sort dates for consistent display (Unknown Date at the end)
+    sorted_dates = sorted([d for d in grouped_logs.keys() if d != 'Unknown Date'], reverse=True)
+    if 'Unknown Date' in grouped_logs:
+        sorted_dates.append('Unknown Date')
     
     # Display each group
-    for idx, username in enumerate(sorted_usernames):
-        logs_for_user = grouped_logs[username]
+    for idx, date_key in enumerate(sorted_dates):
+        logs_for_date = grouped_logs[date_key]
         
-        # Create a container for each username group
+        # Create a container for each date group
         with st.container():
-            # Header with username and count
-            st.markdown(f"### 👤 Username: `{username}` ({len(logs_for_user)} log(s))")
+            # Header with date and count
+            date_display = date_key if date_key == 'Unknown Date' else datetime.fromisoformat(date_key).strftime("%B %d, %Y")
+            st.markdown(f"### 📅 Date: `{date_display}` ({len(logs_for_date)} log(s))")
             
-            # Display logs for this username
-            for log_idx, log in enumerate(logs_for_user):
-                display_log(log, username, log_idx)
+            # Display logs for this date
+            for log_idx, log in enumerate(logs_for_date):
+                display_log(log, date_key, log_idx)
             
             st.divider()
     
@@ -392,9 +417,9 @@ def main():
         # Download grouped logs as JSON
         grouped_json = json.dumps(grouped_logs, default=str, indent=2)
         st.download_button(
-            label="📥 Download Grouped by Username (JSON)",
+            label="📥 Download Grouped by Date (JSON)",
             data=grouped_json,
-            file_name=f"logs_grouped_by_username_{selected_db}_{selected_collection}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            file_name=f"logs_grouped_by_date_{selected_db}_{selected_collection}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
             mime="application/json"
         )
 
